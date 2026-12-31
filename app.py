@@ -3,19 +3,18 @@ import pandas as pd
 import joblib
 from pathlib import Path
 
-import streamlit as st
-import pandas as pd
-import joblib
-import matplotlib.pyplot as plt
+# Files are loaded from the same folder as this script
+BASE_DIR = Path(__file__).resolve().parent
+TARGET = "Life expectancy "  # the CSV column name ends with a space
 
 # 1. Dashboard title
 st.title("WHO Life Expectancy Dashboard")
 
 # 2. Load dataset
-df = pd.read_csv("/Users/shailybilaiya/Desktop/Shaily_Bilaiya_050/Life Expectancy Data.csv")
+df = pd.read_csv(BASE_DIR / "Life Expectancy Data.csv")
 
 # 3. Load trained model
-model = joblib.load("/Users/shailybilaiya/Desktop/Shaily_Bilaiya_050/life_expectancy_model.pkl")
+model = joblib.load(BASE_DIR / "life_expectancy_model.pkl")
 
 # 4. Dataset information
 st.header("Dataset Information")
@@ -56,20 +55,36 @@ if st.button("Predict"):
 
     else:
 
-        X = data.drop(
-            columns=["Life expectancy"]
-        )
+        features = list(model.feature_names_in_)
+        numeric = [c for c in features if c in df.columns]
+        missing = [c.strip() for c in numeric if data[c].isna().any()]
 
-        prediction = model.predict(X)
+        # Build the same columns the model was trained on
+        X = pd.get_dummies(data, columns=["Country", "Status"], dtype=float)
+        X = X.reindex(columns=features, fill_value=0)
 
-        st.success(
-            "Predicted Life Expectancy: "
-            + str(round(prediction[0], 2))
-        )
+        # Fill missing values with the dataset median
+        X = X.fillna(df[numeric].median())
 
+        prediction = float(model.predict(X)[0])
 
+        if 30 <= prediction <= 100:
+            st.success(f"Predicted Life Expectancy: {prediction:.2f}")
+        else:
+            st.error(
+                f"The model gave an unrealistic result ({prediction:.2f} years), "
+                "so it can't predict this country and year."
+            )
 
+        actual = data[TARGET].iloc[0]
+        if pd.notna(actual):
+            st.write("Actual Life Expectancy:", float(actual))
 
+        if f"Country_{country}" not in features:
+            st.warning(
+                f"The model was not trained on {country}, "
+                "so this prediction may be unreliable."
+            )
 
-
-
+        if missing:
+            st.info("Missing values filled with the median: " + ", ".join(missing))
